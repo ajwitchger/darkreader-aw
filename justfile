@@ -242,6 +242,12 @@ sync-abort scope="":
     set -euo pipefail
     "{{ sync_abort_script }}" {{ scope }}
 
+# Regression suite for the sync scripts (throwaway local repos, stub gate; no network or Node). Run after changing scripts/sync-*.sh.
+[script]
+test-sync:
+    set -euo pipefail
+    "{{ tools_root / "scripts/test-sync.sh" }}"
+
 # Apply your local .gitignore template, keeping this repo's own entries at the bottom (re-runnable)
 [script]
 gitignore:
