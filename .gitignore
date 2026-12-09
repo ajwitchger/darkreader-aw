@@ -1,53 +1,179 @@
+# ==========================================
+# Security, Config & Secrets
+# ==========================================
+.env
+*.local
+*application-secrets.*
+!*[a-zA-Z].env*
+
+# ==========================================
+# OS Generated Files
+# ==========================================
+# macOS
+.DS_Store*
+._*
+.Spotlight-V100/
+.Trashes/
+Icon\r
+
+# ==========================================
+# Application & Environment (By Language)
+# ==========================================
+# Python
+*.py[cod]
+__pycache__/
+venv/
+.venv/
+*.egg-info/
+.eggs/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Ruby
+tmp/
+.bundle/
+
+# Java
+*.class
+*.war
+
+# Native / General Compiled
+*.app
+*.com
+*.dll
+*.exe
+*.o
+*.so
+
+# ==========================================
+# Dependencies, Builds & Caches
+# ==========================================
+# Node / Web
+node_modules/
+.eslintcache
+.yarn/*
+!.yarn/cache/
+!.yarn/patches/
+!.yarn/plugins/
+!.yarn/releases/
+!.yarn/sdks/
+!.yarn/versions/
+
+# Java / Gradle
+.gradle/
+!gradle/wrapper/gradle-wrapper.jar
+
+# General Builds
+build/
+coverage/
+dist/
+out/
+target/
+
+# ==========================================
+# Infrastructure & Data Science
+# ==========================================
+# Terraform
+.terraform/
+*.tfstate*
+*override.tf*
+*.tfvars
+*.tfvars.json
+
+# Data Science
+.ipynb_checkpoints/
+
+# ==========================================
+# Logs, Databases & Archives
+# ==========================================
+*.db
+*.log*
+*.out
+*.sqlite
+*.7z
+*.bck
+*.dmg
+*.gz
+*.iso
+*.jar
+*.rar
+*.tar
+*.zip
+
+# ==========================================
+# IDEs, Editors & AI Tooling
+# ==========================================
+# JetBrains / Eclipse / VS Code
+.classpath
+*.iml
+*.ipr
+*.iws
+.project
+*.settings/
+*.swp
+# Comment if sharing configs:
+.idea/
+.vscode/
+
+# AI Tools
+*.agent
+.cursor/
+.well-known/skills/
+.agent-hooks/
+
+# Uncomment these to remove all common AI tooling:
+# AGENTS.md
+# CLAUDE.md
+# GEMINI.md
+# MCP.md
+# SKILL.md
+# copilot-instructions.md
+# .cursorrules
+# .ai/
+# claude_rules/
+
+# ==========================================
+# Media
+# ==========================================
+# Large media files - Uncomment if needed
+# *.avi
+# *.flv
+# *.mov
+# *.mp4
+# *.tiff
+# *.wmv
+
+# ==========================================
+# Project Specific
+# ==========================================
+
+
+# ---- Repo-specific entries (kept by 'just gitignore') ----
 # Build files
 #-----------------------------------
-build/
 darkreader.js
 darkreader.mjs
-debug.log
 src/plus
-
-# Node.js modules
-#-----------------------------------
-node_modules/
 
 # Test results
 #-----------------------------------
 test-results-*.json
 
-# Code coverage reports
-#-----------------------------------
-tests/coverage/
-tests/browser/coverage/
-tests/inject/coverage/
-coverage/
-
 # IDE and editor configs
 #-----------------------------------
-.idea/
-.vscode/
-.log/
 *.code-workspace
-
-# Cache files
-#-----------------------------------
-.eslintcache
-
-# V8 Profiler logs
-#-----------------------------------
-isolate-*-v8.log
 
 # Deno
 #-----------------------------------
 deno.lock
 deno.json
 
-# System files
+# Cursor
 #-----------------------------------
-.DS_Store
-
 .cursor
-.cursor/
 !.cursor/plans
 
 # Ephemeral upstream sync worktrees
+#-----------------------------------
 .sync-worktrees/
