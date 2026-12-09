@@ -5,6 +5,8 @@
 # - Use the [script] annotation to allow multi-line scripts run by the shell set at the beginning
 # - The @ toggles the printing of the command to the CLI before running it. [script] disables this by default
 # - default recipe: If only `just` is run, then list the options in the order set in this file, not alphabetically
+# - `just sync` runs `SYNC_VERIFY` (default `verify`) inside a sync worktree; nested `just` calls there inherit JUST_JUSTFILE /
+#   JUST_WORKING_DIRECTORY from the sync script, so tooling always comes from this checkout.
 
 set shell := ["zsh", "-uc"]
 set dotenv-filename := "just.env"
@@ -13,16 +15,25 @@ set script-interpreter := ["zsh", "-u"]
 
 # ------ Variables ------
 
-repo_root := justfile_directory()
+# Tree being built/tested: the checkout containing cwd (a sync worktree during `just sync`).
+repo_root := `git rev-parse --show-toplevel`
+# Where this justfile and its scripts live. Always the primary checkout.
+tools_root := justfile_directory()
 call_dir := invocation_directory()
-upstream_remote := "origin"
-upstream_branch := "main"
+fork_remote := env_var_or_default("FORK_REMOTE", "origin")
+fork_branch := env_var_or_default("FORK_BRANCH", "main")
+upstream_remote := env_var_or_default("UPSTREAM_REMOTE", "upstream")
+upstream_branch := env_var_or_default("UPSTREAM_BRANCH", "main")
+upstream_url := env_var_or_default("UPSTREAM_URL", "")
 node_version := trim(`cat .nvmrc`)
 chrome_debug_dir := repo_root / "build/debug/chrome-mv3"
 firefox_debug_dir := repo_root / "build/debug/firefox"
-privacy_script := repo_root / "scripts/check-privacy-invariants.sh"
-with_node_script := repo_root / "scripts/with-node.sh"
-activate_node_script := repo_root / "scripts/activate-node.sh"
+privacy_script := tools_root / "scripts/check-privacy-invariants.sh"
+with_node_script := tools_root / "scripts/with-node.sh"
+activate_node_script := tools_root / "scripts/activate-node.sh"
+sync_script := tools_root / "scripts/sync-via-worktree.sh"
+sync_abort_script := tools_root / "scripts/sync-abort.sh"
+browser_preflight_script := tools_root / "scripts/browser-test-preflight.js"
 required_deps := env_var_or_default("REQUIRED_DEPS", "node npm")
 required_envs := env_var_or_default("REQUIRED_ENVS", "")
 
@@ -99,16 +110,6 @@ check-node verbose="":
 
 [private]
 [script]
-check-clean:
-    set -euo pipefail
-    if [[ -n "$(git status --porcelain)" ]]; then
-        just logerror "Working tree is not clean. Commit, stash, or discard changes first."
-        git status --short
-        just exitone
-    fi
-
-[private]
-[script]
 print-load-instructions:
     printf "\n{{ BOLD }}Load extension (debug build):{{ NORMAL }}\n\n"
     printf "{{ BOLD }}Chrome (MV3){{ NORMAL }}\n"
@@ -159,42 +160,6 @@ check-privacy:
     "{{ privacy_script }}" "$bg" "$manifest"
     just logsuccess "Privacy invariants passed"
 
-[private]
-[script]
-update-main: check-clean
-    set -euo pipefail
-    branch="$(git branch --show-current)"
-    just loginfo "Updating {{ upstream_branch }} from {{ upstream_remote }}..."
-    git fetch {{ upstream_remote }}
-    git checkout {{ upstream_branch }}
-    git merge --ff-only {{ upstream_remote }}/{{ upstream_branch }}
-    git checkout "$branch"
-    just logsuccess "{{ upstream_branch }} is up to date."
-
-[private]
-[script]
-rebase-on-main: check-clean
-    set -euo pipefail
-    branch="$(git branch --show-current)"
-    just loginfo "Rebasing $branch onto {{ upstream_branch }}..."
-    if ! git rebase {{ upstream_branch }}; then
-        just logerror "Rebase failed. Resolve conflicts, then run: git rebase --continue"
-        just loginfo "Fork-sensitive files to review:"
-        just loginfo "  src/background/config-manager.ts"
-        just loginfo "  src/background/newsmaker.ts"
-        just loginfo "  src/background/utils/extension-api.ts"
-        just loginfo "  src/manifest.json, src/manifest-chrome-mv3.json, src/utils/csp.ts"
-        just loginfo "  src/inject/dynamic-theme/image.ts, src/inject/dynamic-theme/network.ts"
-        just loginfo "  src/ui/popup/, src/ui/options/"
-        just exitone
-    fi
-    just logsuccess "Rebase complete."
-
-[private]
-sync-internal:
-    just update-main
-    just rebase-on-main
-
 # ------ CLI Recipes ------
 
 # Verbose environment doctor: deps + envs + Node/.nvmrc
@@ -231,7 +196,7 @@ build target="": doctor
 [script]
 test-browser-preflight product="chrome-mv3": doctor
     set -euo pipefail
-    "{{ with_node_script }}" node scripts/browser-test-preflight.js "{{ product }}"
+    "{{ with_node_script }}" node "{{ browser_preflight_script }}" "{{ product }}"
 
 # Run test suites (default: all)
 [script]
@@ -263,23 +228,54 @@ verify: doctor
     just check-privacy
     just logsuccess "Verification complete"
 
-# Fetch upstream main, rebase via isolated worktree, and verify before landing.
+# Sync FORK_BRANCH with upstream into a new verified sync/* branch (main and current branch untouched). Re-run to resume; SYNC_VERIFY picks the gate.
 [script]
-sync:
+sync: doctor
     set -euo pipefail
-    "{{ repo_root }}/scripts/sync-via-worktree.sh"
+    export FORK_REMOTE="{{ fork_remote }}" FORK_BRANCH="{{ fork_branch }}"
+    export UPSTREAM_REMOTE="{{ upstream_remote }}" UPSTREAM_BRANCH="{{ upstream_branch }}" UPSTREAM_URL="{{ upstream_url }}"
+    "{{ sync_script }}"
 
-# Install post-rewrite hook (also run automatically on first `just sync`).
+# Discard an in-progress sync (worktree + sync/* branch). `orphans` also deletes sync/* branches with no worktree. main is never modified.
 [script]
-install-hooks:
+sync-abort scope="":
     set -euo pipefail
-    "{{ repo_root }}/scripts/install-git-hooks.sh"
+    "{{ sync_abort_script }}" {{ scope }}
 
-# Abandon an in-progress sync worktree and restore the pre-sync branch tip.
+# Apply your local .gitignore template, keeping this repo's own entries at the bottom (re-runnable)
 [script]
-sync-abort:
+gitignore:
     set -euo pipefail
-    "{{ repo_root }}/scripts/sync-abort.sh"
+    template="${GITIGNORE_TEMPLATE:-$HOME/.config/git/clean.gitignore}"
+    marker="# ---- Repo-specific entries (kept by 'just gitignore') ----"
+    target="{{ repo_root }}/.gitignore"
+    if [[ ! -f "$template" ]]; then
+        just logerror "Template not found: $template"
+        just loginfo "Set GITIGNORE_TEMPLATE in just.env to your clean.gitignore."
+        just exitone
+    fi
+    tmp="$(mktemp)"
+    trap 'rm -f "$tmp" "$tmp.local"' EXIT
+    # Repo-specific part: everything after the marker once applied; on first run, the
+    # existing entries the template does not already contain (with their section comments).
+    if [[ -f "$target" ]] && grep -qxF "$marker" "$target"; then
+        sed -n "/^${marker//\//\\/}\$/,\$p" "$target" | tail -n +2 >| "$tmp.local"
+    elif [[ -f "$target" ]]; then
+        awk -v tpl="$template" '
+          BEGIN { while ((getline l < tpl) > 0) seen[l] = 1 }
+          /^[[:space:]]*$/ { pend = ""; next }
+          /^#/             { pend = pend $0 "\n"; next }
+          !($0 in seen)    { if (pend != "" && n++) print ""; printf "%s%s\n", pend, $0; pend = ""; seen[$0] = 1; next }
+                           { pend = "" }
+        ' "$target" >| "$tmp.local"
+    else
+        : >| "$tmp.local"
+    fi
+    # `just sync` creates .sync-worktrees/; it must always stay ignored.
+    grep -qxF '.sync-worktrees/' "$tmp.local" || printf '\n# Ephemeral upstream sync worktrees\n.sync-worktrees/\n' >> "$tmp.local"
+    { cat "$template"; printf '\n%s\n' "$marker"; cat "$tmp.local" } >| "$tmp"
+    \cp -f "$tmp" "$target"
+    just logsuccess "Wrote $target (template + $(grep -vc '^[[:space:]]*\(#\|$\)' "$tmp.local") repo-specific entries)"
 
 # Install npm dependencies after clone or package-lock changes
 [script]

@@ -73,24 +73,24 @@ Use the root [`justfile`](justfile) for recurring fork maintenance and local bui
 | `just test-browser-preflight` | Ports + test build + CSP check (no browser; run before `just test browser`) |
 | `just test unit` | Unit tests only (fast, no browser) |
 | `just verify` | Lint, typecheck, all tests, debug build, privacy checks |
-| `just sync` | Safe upstream sync: isolated worktree, rebase onto `main`, auto `just verify` |
-| `just sync-abort` | Abandon in-progress sync worktree and restore pre-sync branch tip |
-| `just install-hooks` | Install `post-rewrite` hook (`just sync` also installs hooks automatically) |
+| `just sync` | Build a verified `sync/main-<upstream-sha>` branch from `main` in a worktree; re-run to resume |
+| `just sync-abort` | Discard an in-progress sync: remove its worktree and `sync/*` branch (`just sync-abort orphans` also deletes kept `sync/*` branches that have no worktree) |
 | `just install` | `npm install` after clone or `package-lock.json` changes |
 | `just watch` | MV3 debug watch mode (rebuild on file changes) |
 
 ### Safe sync workflow
 
-`just sync` never rebases your main checkout directly. It:
+`just sync` never modifies `main` or the checkout you launch it from. It:
 
-1. Creates `.sync-worktrees/<branch>/` on a temporary branch `sync-wt/<branch>` (gitignored) and rebases there — your main checkout stays on the real branch.
-2. Runs `just verify` automatically via the `post-rewrite` hook when the rebase finishes.
-3. On **verify success**: fast-forwards your branch in the main worktree and removes the sync worktree.
-4. On **verify failure**: rolls back with `git reset --hard ORIG_HEAD` in the sync worktree, destroys the worktree, and leaves your main branch unchanged.
+1. Adds `upstream` as a temporary fetch-only remote (push disabled) if it is missing, and removes it again on exit.
+2. Prints how many upstream commits are new (first 20 listed) and how many fork commits will be replayed. Exits early if `main` already contains upstream.
+3. Creates `sync/main-<upstream-sha>` from `main` in `.sync-worktrees/sync-main-<upstream-sha>/` and rebases it onto the upstream tip.
+4. If the rebased `package-lock.json` differs from the primary checkout's (the worktree otherwise shares the primary's `node_modules`), runs `SYNC_INSTALL` (default `npm ci`, needs registry access) in the worktree first.
+5. Runs `SYNC_VERIFY` (default `verify`; set e.g. `check` in `just.env` for a lighter routine gate) in the worktree. On success it removes the worktree, keeps the branch for review, and records the verified commit (`branch.<name>.syncverified`).
 
-If the rebase stops for conflicts, resolve them inside the sync worktree (`cd .sync-worktrees/<branch>`), then `git rebase --continue`. The hook verifies on the final continue. Use `just sync-abort` to abandon.
+On a rebase conflict, `just sync` exits 1 and leaves the worktree paused. Resolve inside it (`cd .sync-worktrees/sync-main-<sha>`), `git add -A`, then re-run `just sync`: it continues the rebase (refusing if staged changes still contain conflict markers) and verifies. Running `git rebase --continue` yourself also works. Use `just sync-abort` to discard. A worktree whose rebase was aborted is refused (it does not contain the upstream commit).
 
-Fork-sensitive files to review during conflict resolution are listed when `rebase-on-main` fails inside the sync worktree.
+Re-running for an upstream commit that is already verified is a no-op. Other kept `sync/*` branches are listed with a warning and never deleted automatically. Only one sync may be in progress at a time. Nothing is pushed; the script prints the push and PR commands to run yourself.
 
 ## Build Commands
 

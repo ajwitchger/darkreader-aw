@@ -1,35 +1,58 @@
 #!/usr/bin/env zsh
-# Abandon an in-progress sync worktree and restore the pre-sync branch tip.
+# Discard in-progress sync worktrees and their sync/* branches. Never touches the fork branch.
+# Usage: sync-abort.sh [orphans]
+#   orphans  also delete sync/* branches that have no worktree (e.g. verified syncs kept for review)
 set -euo pipefail
 
 script_dir="$(cd "$(dirname "${(%):-%x}")" && pwd)"
 # shellcheck disable=SC1091
 source "$script_dir/sync-lib.sh"
 
-main_repo="$(sync_main_repo_from_context)"
-meta_path="$(sync_worktree_root "$main_repo")/.sync-meta"
-
-if [[ ! -f "$meta_path" ]]; then
-  branch="$(git -C "$main_repo" branch --show-current)"
-  worktree_path="$(sync_worktree_path_for_branch "$branch" "$main_repo")"
-  if [[ -d "$worktree_path" ]]; then
-    sync_wt_branch="$(sync_worktree_branch_for "$branch")"
-    sync_teardown_sync_worktree "$main_repo" "$worktree_path" "$sync_wt_branch"
-    sync_log "Removed stale sync worktree at $worktree_path"
-    exit 0
-  fi
-  sync_log "No sync in progress."
-  exit 0
+scope="${1:-}"
+if [[ -n "$scope" && "$scope" != "orphans" ]]; then
+    sync_log_error "Unknown argument '$scope' (expected: orphans)"
+    exit 1
 fi
 
-# shellcheck disable=SC1090
-source "$meta_path"
+tools_root="$(sync_tools_root "$script_dir")"
+removed=0
 
-if sync_is_rebase_in_progress; then
-  git -C "$WORKTREE_PATH" rebase --abort 2>/dev/null || true
+# Worktrees are often detached (paused rebase), so map each worktree back to its
+# sync/* branch by path instead of asking the worktree which branch it is on.
+sync_branches="$(git -C "$tools_root" for-each-ref --format='%(refname:short)' refs/heads/sync/)"
+
+for wt in "$(sync_worktree_root "$tools_root")"/*(N/); do
+    branch=""
+    for candidate in ${(f)sync_branches}; do
+        if [[ "$(sync_worktree_path_for_branch "$tools_root" "$candidate")" == "$wt" ]]; then
+            branch="$candidate"
+        fi
+    done
+    git -C "$tools_root" worktree remove --force "$wt" 2>/dev/null || rm -rf "$wt"
+    if [[ -n "$branch" ]]; then
+        git -C "$tools_root" branch -D "$branch" >/dev/null
+    fi
+    sync_log "Removed sync worktree $wt${branch:+ and branch $branch}"
+    removed=1
+done
+
+git -C "$tools_root" worktree prune
+
+if [[ "$scope" == "orphans" ]]; then
+    # Branches still checked out in a worktree are never orphans.
+    checked_out="$(git -C "$tools_root" worktree list --porcelain | sed -n 's|^branch refs/heads/||p')"
+    for candidate in ${(f)"$(git -C "$tools_root" for-each-ref --format='%(refname:short)' refs/heads/sync/)"}; do
+        if (( ${${(f)checked_out}[(Ie)$candidate]} )); then
+            continue
+        fi
+        git -C "$tools_root" branch -D "$candidate" >/dev/null
+        sync_log "Deleted orphaned branch $candidate"
+        removed=1
+    done
 fi
 
-git -C "$MAIN_REPO" reset --hard "$PRE_SYNC_HEAD"
-sync_teardown_sync_worktree "$MAIN_REPO" "$WORKTREE_PATH" "${SYNC_WORKTREE_BRANCH:-$(sync_worktree_branch_for "$BRANCH")}"
-sync_disable_verify_hook
-sync_log "✅ Sync aborted; $BRANCH reset to $PRE_SYNC_HEAD"
+if (( removed == 0 )); then
+    sync_log "No sync in progress."
+else
+    sync_log "✅ Sync discarded."
+fi
