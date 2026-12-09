@@ -32,3 +32,12 @@ sync_is_rebase_in_progress() {
     git_dir="$(git -C "$1" rev-parse --absolute-git-dir)"
     [[ -d "$git_dir/rebase-merge" || -d "$git_dir/rebase-apply" ]]
 }
+
+sync_is_merge_in_progress() {
+    git -C "$1" rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1
+}
+
+# A paused merge or rebase (the integration step of a sync).
+sync_is_integration_in_progress() {
+    sync_is_rebase_in_progress "$1" || sync_is_merge_in_progress "$1"
+}

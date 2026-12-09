@@ -1,6 +1,7 @@
 #!/usr/bin/env zsh
 # `just sync`: build a verified sync/<FORK_BRANCH>-<upstream-sha> branch.
-# FORK_BRANCH is rebased onto the upstream branch inside a dedicated worktree and
+# The upstream branch is merged into (SYNC_STRATEGY=merge, default) or the fork's commits are
+# rebased onto it (SYNC_STRATEGY=rebase) inside a dedicated worktree, and the result is
 # verified there. FORK_BRANCH and the current checkout are never modified.
 # Re-run after resolving conflicts (or after a failed verify) to resume.
 set -euo pipefail
@@ -15,6 +16,12 @@ FORK_BRANCH="${FORK_BRANCH:?FORK_BRANCH not set (see just.env)}"
 UPSTREAM_REMOTE="${UPSTREAM_REMOTE:?UPSTREAM_REMOTE not set (see just.env)}"
 UPSTREAM_BRANCH="${UPSTREAM_BRANCH:?UPSTREAM_BRANCH not set (see just.env)}"
 UPSTREAM_URL="${UPSTREAM_URL:-}"
+# How upstream is integrated: merge (default; plain push, conflicts resolved once) or rebase (linear; publishing needs --force-with-lease).
+SYNC_STRATEGY="${SYNC_STRATEGY:-merge}"
+if [[ "$SYNC_STRATEGY" != "merge" && "$SYNC_STRATEGY" != "rebase" ]]; then
+    sync_log_error "Unknown SYNC_STRATEGY '$SYNC_STRATEGY' (expected: merge or rebase)"
+    exit 1
+fi
 # Gate run in the sync worktree (a recipe name from the justfile; may include args).
 SYNC_VERIFY="${SYNC_VERIFY:-verify}"
 # Dependencies (set either to empty to skip this step): a worktree reuses the primary's node_modules unless the lockfile differs, then it runs SYNC_INSTALL itself.
@@ -104,17 +111,21 @@ warn_kept_branches() {
 print_publish_hints() {
     sync_log ""
     sync_log "Review:   git log --oneline $FORK_BRANCH..$sync_branch"
-    sync_log "Publish (not run automatically):"
-    sync_log "  git push -u $FORK_REMOTE $sync_branch"
-    sync_log "  gh pr create --base $FORK_BRANCH --head $sync_branch"
+    sync_log "Adopt and publish (not run automatically):"
+    sync_log "  git switch $FORK_BRANCH && git merge --ff-only $sync_branch"
+    if [[ "$SYNC_STRATEGY" == "rebase" ]]; then
+        sync_log "  git push --force-with-lease $FORK_REMOTE $FORK_BRANCH   # rebase rewrote the fork commits"
+    else
+        sync_log "  git push $FORK_REMOTE $FORK_BRANCH"
+    fi
     sync_log "Discard:  just sync-abort"
 }
 
-# Continue a paused rebase once every conflict is staged. Stops (returns) at the next
+# Continue a paused merge or rebase once every conflict is staged. Stops (returns) at the next
 # conflict, at leftover conflict markers, or if git refuses to continue.
-continue_resolved_rebase() {
+continue_resolved_integration() {
     local wt="$1" rc
-    while sync_is_rebase_in_progress "$wt"; do
+    while sync_is_integration_in_progress "$wt"; do
         if [[ -n "$(git -C "$wt" diff --name-only --diff-filter=U)" ]]; then
             return 0
         fi
@@ -122,17 +133,21 @@ continue_resolved_rebase() {
             sync_log_error "Staged changes still contain conflict markers (<<<<<<< / >>>>>>>). Fix them, git add, re-run."
             return 0
         fi
-        sync_log "🔍 Conflicts resolved; continuing the rebase..."
         rc=0
-        GIT_EDITOR=true git -C "$wt" rebase --continue >/dev/null || rc=$?
-        if (( rc != 0 )); then
-            sync_log_error "git rebase --continue failed in $wt (try: git rebase --skip if the commit became empty)."
-            return 0
+        if sync_is_merge_in_progress "$wt"; then
+            sync_log "🔍 Conflicts resolved; completing the merge..."
+            GIT_EDITOR=true git -C "$wt" -c rerere.enabled=true merge --continue >/dev/null || rc=$?
+            (( rc != 0 )) && sync_log_error "git merge --continue failed in $wt."
+        else
+            sync_log "🔍 Conflicts resolved; continuing the rebase..."
+            GIT_EDITOR=true git -C "$wt" -c rerere.enabled=true rebase --continue >/dev/null || rc=$?
+            (( rc != 0 )) && sync_log_error "git rebase --continue failed in $wt (try: git rebase --skip if the commit became empty)."
         fi
+        (( rc != 0 )) && return 0
     done
 }
 
-# The worktree borrows the primary's node_modules via symlink. If the rebased lockfile differs
+# The worktree borrows the primary's node_modules via symlink. If the integrated lockfile differs
 # (or there is nothing to borrow), install real dependencies in the worktree so verify is truthful.
 ensure_dependencies() {
     local wt="$1" reason=""
@@ -178,7 +193,11 @@ else
     base="$(git -C "$tools_root" merge-base "refs/heads/$FORK_BRANCH" "$upstream_sha")"
     n_up="$(git -C "$tools_root" rev-list --count "$base..$upstream_sha")"
     n_fork="$(git -C "$tools_root" rev-list --count "$base..refs/heads/$FORK_BRANCH")"
-    sync_log "🔍 $UPSTREAM_REMOTE/$UPSTREAM_BRANCH is $n_up commit(s) ahead; $n_fork fork commit(s) on $FORK_BRANCH to replay."
+    if [[ "$SYNC_STRATEGY" == "rebase" ]]; then
+        sync_log "🔍 $UPSTREAM_REMOTE/$UPSTREAM_BRANCH is $n_up commit(s) ahead; $n_fork fork commit(s) on $FORK_BRANCH to replay (rebase)."
+    else
+        sync_log "🔍 $UPSTREAM_REMOTE/$UPSTREAM_BRANCH is $n_up commit(s) ahead to merge; $n_fork fork commit(s) on $FORK_BRANCH are kept as-is."
+    fi
     git -C "$tools_root" log --oneline --no-decorate -n 20 "$base..$upstream_sha" | sed 's/^/    /'
     (( n_up > 20 )) && sync_log "    ... and $(( n_up - 20 )) more"
 
@@ -187,38 +206,44 @@ else
     git -C "$tools_root" worktree add -b "$sync_branch" "$worktree_path" "$FORK_BRANCH"
     link_node_modules "$worktree_path"
 
-    # Replay only the fork's own commits (base..FORK_BRANCH) onto the upstream tip.
-    sync_log "🔍 Rebasing $FORK_BRANCH onto $UPSTREAM_REMOTE/$UPSTREAM_BRANCH (${upstream_sha[1,10]})..."
     set +e
-    git -C "$worktree_path" rebase --onto "$upstream_sha" "$base"
-    rebase_rc=$?
+    if [[ "$SYNC_STRATEGY" == "rebase" ]]; then
+        # Replay only the fork's own commits (base..FORK_BRANCH) onto the upstream tip.
+        sync_log "🔍 Rebasing $FORK_BRANCH onto $UPSTREAM_REMOTE/$UPSTREAM_BRANCH (${upstream_sha[1,10]})..."
+        git -C "$worktree_path" -c rerere.enabled=true rebase --onto "$upstream_sha" "$base"
+    else
+        sync_log "🔍 Merging $UPSTREAM_REMOTE/$UPSTREAM_BRANCH (${upstream_sha[1,10]}) into $sync_branch..."
+        git -C "$worktree_path" -c rerere.enabled=true merge \
+            -m "chore(sync): merge $UPSTREAM_REMOTE/$UPSTREAM_BRANCH (${upstream_sha[1,10]})" "$upstream_sha"
+    fi
+    integrate_rc=$?
     set -e
-    if (( rebase_rc != 0 )) && ! sync_is_rebase_in_progress "$worktree_path"; then
-        sync_log_error "Rebase failed without a conflict state. Inspect: cd $worktree_path && git status"
+    if (( integrate_rc != 0 )) && ! sync_is_integration_in_progress "$worktree_path"; then
+        sync_log_error "$SYNC_STRATEGY failed without a conflict state. Inspect: cd $worktree_path && git status"
         sync_log "Discard with: just sync-abort"
         exit 1
     fi
 fi
 
-continue_resolved_rebase "$worktree_path"
+continue_resolved_integration "$worktree_path"
 
-if sync_is_rebase_in_progress "$worktree_path"; then
-    sync_log_error "Rebase paused with conflicts in $worktree_path."
+if sync_is_integration_in_progress "$worktree_path"; then
+    sync_log_error "$SYNC_STRATEGY paused with conflicts in $worktree_path."
     sync_log "Resolve them and stage the files in that worktree: git add -A"
-    sync_log "Then re-run: just sync   (continues the rebase and runs verify)"
+    sync_log "Then re-run: just sync   (continues the $SYNC_STRATEGY and runs verify)"
     sync_log "Discard instead: just sync-abort"
     exit 1
 fi
 
-# A worktree that does not contain the upstream commit was not fully rebased
-# (e.g. `git rebase --abort` ran, or the branch was re-attached after a removal). Never verify that.
+# A worktree that does not contain the upstream commit was not fully integrated
+# (e.g. `git merge --abort` / `git rebase --abort` ran, or the branch was re-attached after a removal). Never verify that.
 if ! git -C "$worktree_path" merge-base --is-ancestor "$upstream_sha" HEAD; then
-    sync_log_error "$sync_branch does not contain ${upstream_sha[1,10]} — the rebase is incomplete."
+    sync_log_error "$sync_branch does not contain ${upstream_sha[1,10]} — the $SYNC_STRATEGY is incomplete."
     sync_log "Discard it with: just sync-abort, then re-run: just sync"
     exit 1
 fi
 
-# ---- Verify the rebased tree with this checkout's justfile ----
+# ---- Verify the integrated tree with this checkout's justfile ----
 
 ensure_dependencies "$worktree_path"
 

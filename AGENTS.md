@@ -80,17 +80,21 @@ Use the root [`justfile`](justfile) for recurring fork maintenance and local bui
 
 ### Safe sync workflow
 
+`main` is the fork's real main: fork commits live on it, work starts from `main`, and there is no separate fork-only branch.
+
 `just sync` never modifies `main` or the checkout you launch it from. It:
 
 1. Adds `upstream` as a temporary fetch-only remote (push disabled) if it is missing, and removes it again on exit.
-2. Prints how many upstream commits are new (first 20 listed) and how many fork commits will be replayed. Exits early if `main` already contains upstream.
-3. Creates `sync/main-<upstream-sha>` from `main` in `.sync-worktrees/sync-main-<upstream-sha>/` and rebases it onto the upstream tip.
-4. If the rebased `package-lock.json` differs from the primary checkout's (the worktree otherwise shares the primary's `node_modules`), runs `SYNC_INSTALL` (default `npm ci`, needs registry access) in the worktree first.
+2. Prints how many upstream commits will be merged (first 20 listed) and how many fork commits are kept. Exits early if `main` already contains upstream.
+3. Creates `sync/main-<upstream-sha>` from `main` in `.sync-worktrees/sync-main-<upstream-sha>/` and merges the upstream tip into it. `SYNC_STRATEGY=merge` is the default; `SYNC_STRATEGY=rebase` replays the fork's commits onto upstream instead. git rerere is enabled for these runs, so conflict resolutions are remembered and reused.
+4. If the resulting `package-lock.json` differs from the primary checkout's (the worktree otherwise shares the primary's `node_modules`), runs `SYNC_INSTALL` (default `npm ci`, needs registry access) in the worktree first.
 5. Runs `SYNC_VERIFY` (default `verify`; set e.g. `check` in `just.env` for a lighter routine gate) in the worktree. On success it removes the worktree, keeps the branch for review, and records the verified commit (`branch.<name>.syncverified`).
 
-On a rebase conflict, `just sync` exits 1 and leaves the worktree paused. Resolve inside it (`cd .sync-worktrees/sync-main-<sha>`), `git add -A`, then re-run `just sync`: it continues the rebase (refusing if staged changes still contain conflict markers) and verifies. Running `git rebase --continue` yourself also works. Use `just sync-abort` to discard. A worktree whose rebase was aborted is refused (it does not contain the upstream commit).
+On a conflict, `just sync` exits 1 and leaves the worktree paused mid-merge (or mid-rebase). Resolve inside it (`cd .sync-worktrees/sync-main-<sha>`), `git add -A`, then re-run `just sync`: it runs `git merge --continue` (or `git rebase --continue`), refusing if staged changes still contain conflict markers, and then verifies. Running the git command yourself also works. Use `just sync-abort` to discard. A worktree whose merge or rebase was aborted is refused (it does not contain the upstream commit).
 
 Re-running for an upstream commit that is already verified is a no-op. Other kept `sync/*` branches are listed with a warning and never deleted automatically. Only one sync may be in progress at a time. Nothing is pushed; the script prints the push and PR commands to run yourself.
+
+**Adopting a verified sync:** the verified branch is never merged into `main` automatically. Review it with `git log --oneline main..sync/main-<sha>`, then run `git switch main && git merge --ff-only sync/main-<sha>` and publish with a plain `git push origin main` (merge strategy). With `SYNC_STRATEGY=rebase`, publishing rewrites history and needs `git push --force-with-lease origin main`.
 
 ## Build Commands
 
