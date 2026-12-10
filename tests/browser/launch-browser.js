@@ -33,12 +33,15 @@ export async function launchBrowserForProduct(product) {
 export async function launchChrome() {
     const extensionDir = chromeMV3ExtensionDebugDir;
     const executablePath = await getChromePath();
-    // Chrome 160 exits at launch in --headless=new with extensions enabled over
-    // a pipe, so CI runs headful under xvfb. Headless is opt-in for Chrome only.
+    // CI runs Chrome headful under xvfb (headless is opt-in for Chrome only).
     const headless = process.env.BROWSER_TEST_HEADLESS === '1';
+    // GitHub runner images restrict unprivileged user namespaces, so the Chrome
+    // sandbox aborts at launch ("Target closed"). Karma already disables it in CI.
+    const noSandbox = Boolean(process.env.CI);
     return await launch({
         args: [
             '--show-component-extension-options',
+            ...(noSandbox ? ['--no-sandbox', '--disable-setuid-sandbox'] : []),
             ...(headless ? ['--headless=new'] : []),
         ],
         enableExtensions: [extensionDir],
