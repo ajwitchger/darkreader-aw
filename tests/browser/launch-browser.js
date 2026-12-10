@@ -33,7 +33,9 @@ export async function launchBrowserForProduct(product) {
 export async function launchChrome() {
     const extensionDir = chromeMV3ExtensionDebugDir;
     const executablePath = await getChromePath();
-    const headless = isBrowserTestHeadless();
+    // Chrome 160 exits at launch in --headless=new with extensions enabled over
+    // a pipe, so CI runs headful under xvfb. Headless is opt-in for Chrome only.
+    const headless = process.env.BROWSER_TEST_HEADLESS === '1';
     return await launch({
         args: [
             '--show-component-extension-options',
