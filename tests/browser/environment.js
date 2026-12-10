@@ -112,7 +112,12 @@ export default class CustomJestEnvironment extends TestEnvironment {
         if (!this.harnessMessaging?.sendToBackground) {
             return;
         }
-        await this.harnessMessaging.sendToBackground('changeSettings', {enabled: true});
+        try {
+            await this.harnessMessaging.sendToBackground('changeSettings', {enabled: true});
+        } catch (e) {
+            // Best effort: the extension may never have connected (setup failed early).
+            // Cleanup below must still close the servers and browser.
+        }
     }
 
     async waitForStartup() {
@@ -372,11 +377,16 @@ export default class CustomJestEnvironment extends TestEnvironment {
 
             function sendToContext(sockets, type, data) {
                 return new Promise((resolveMessage, reject) => {
+                    const targets = sockets.filter(Boolean);
+                    if (targets.length === 0) {
+                        reject(new Error(`No connected harness socket to send '${type}'`));
+                        return;
+                    }
                     const id = generateRandomId();
                     resolvers.set(id, resolveMessage);
                     rejectors.set(id, reject);
                     const json = JSON.stringify({type, data, id});
-                    for (const socket of sockets) {
+                    for (const socket of targets) {
                         socket.send(json);
                     }
                 });
