@@ -4,6 +4,7 @@ import {sync} from 'malevic/dom';
 import type {ExtensionData, ExtensionActions, DebugMessageBGtoCS, DebugMessageBGtoUI} from '../../definitions';
 import {DebugMessageTypeBGtoUI} from '../../utils/message';
 import {isMobile, isFirefox} from '../../utils/platform';
+import {openTestHarnessSocket} from '../../utils/test-harness-ws';
 import Connector from '../connect/connector';
 import {getFontList, saveFile} from '../utils';
 
@@ -22,12 +23,6 @@ function renderBody(data: ExtensionData, fonts: string[], installation: {date: n
         document.documentElement.classList.remove('preview');
     }
 
-    if (data.news && data.news.length > 0) {
-        const latest = data.news[0];
-        if (latest && !latest.displayed) {
-            actions.markNewsAsDisplayed([latest.id]);
-        }
-    }
 
     sync(document.body, (
         <Body data={data} actions={actions} fonts={fonts} installation={installation} />
@@ -95,61 +90,62 @@ if (__DEBUG__) {
 
 declare const __TEST__: boolean;
 if (__TEST__) {
-    const socket = new WebSocket(`ws://localhost:8894`);
-    socket.onopen = async () => {
-        socket.send(JSON.stringify({
-            data: {
-                type: 'popup',
-                uuid: `ready-${document.location.pathname}`,
-            },
-            id: null,
-        }));
-    };
-    socket.onmessage = (e) => {
-        const respond = (message: {id?: number; data?: any; error?: string}) => socket.send(JSON.stringify(message));
-        try {
-            const message: {type: string; id: number; data: any} = JSON.parse(e.data);
-            const {type, id, data} = message;
-            switch (type) {
-                case 'popup-click': {
+    openTestHarnessSocket({
+        onOpen: async (socket) => {
+            socket.send(JSON.stringify({
+                data: {
+                    type: 'popup',
+                    uuid: `ready-${document.location.pathname}`,
+                },
+                id: null,
+            }));
+        },
+        onMessage: (e, socket) => {
+            const respond = (message: {id?: number; data?: any; error?: string}) => socket.send(JSON.stringify(message));
+            try {
+                const message: {type: string; id: number; data: any} = JSON.parse(e.data);
+                const {type, id, data} = message;
+                switch (type) {
+                    case 'popup-click': {
                     // The required element may not exist yet
-                    const check = () => {
-                        const element: HTMLElement | null = document.querySelector(data);
-                        if (element) {
-                            element.click();
-                            respond({id});
-                        } else {
-                            requestIdleCallback(check, {timeout: 500});
-                        }
-                    };
+                        const check = () => {
+                            const element: HTMLElement | null = document.querySelector(data);
+                            if (element) {
+                                element.click();
+                                respond({id});
+                            } else {
+                                requestIdleCallback(check, {timeout: 500});
+                            }
+                        };
 
-                    check();
-                    break;
-                }
-                case 'popup-exists': {
+                        check();
+                        break;
+                    }
+                    case 'popup-exists': {
                     // The required element may not exist yet
-                    const check = () => {
-                        const element: HTMLElement | null = document.querySelector(data);
-                        if (element) {
-                            respond({id, data: true});
-                        } else {
-                            requestIdleCallback(check, {timeout: 500});
-                        }
-                    };
+                        const check = () => {
+                            const element: HTMLElement | null = document.querySelector(data);
+                            if (element) {
+                                respond({id, data: true});
+                            } else {
+                                requestIdleCallback(check, {timeout: 500});
+                            }
+                        };
 
-                    check();
-                    break;
+                        check();
+                        break;
+                    }
+                    case 'popup-saveFile': {
+                        const {name, content} = data;
+                        saveFile(name, content);
+                        respond({id});
+                        break;
+                    }
+                    default:
                 }
-                case 'popup-saveFile': {
-                    const {name, content} = data;
-                    saveFile(name, content);
-                    respond({id});
-                    break;
-                }
-                default:
+            } catch (err) {
+                respond({error: String(err)});
             }
-        } catch (err) {
-            respond({error: String(err)});
-        }
-    };
+        },
+    });
 }

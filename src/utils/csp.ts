@@ -1,4 +1,4 @@
-import {HOMEPAGE_URL, BLOG_URL, DEVTOOLS_DOCS_URL, GITHUB_URL, PRIVACY_URL, TWITTER_URL, UNINSTALL_URL, HELP_URL} from './links';
+import {HOMEPAGE_URL, BLOG_URL, PRIVACY_URL, UNINSTALL_URL, HELP_URL} from './links';
 
 enum CSP {
     NONE = "'none'",
@@ -12,8 +12,16 @@ function check() {
     }
 }
 
-export function prepareCSPMV3(): chrome.runtime.ManifestV3['content_security_policy'] {
+// Browser integration tests talk to the harness over this WebSocket (see __TEST__ in background).
+export const TEST_WEBSOCKET_CONNECT_SRC = 'ws://localhost:8894';
+
+export function prepareCSPMV3(options: {test?: boolean} = {}): chrome.runtime.ManifestV3['content_security_policy'] {
     check();
+
+    const connectSrc: string[] = [CSP.SELF];
+    if (options.test) {
+        connectSrc.push(TEST_WEBSOCKET_CONNECT_SRC, '*');
+    }
 
     const result: any = {};
     const policy: any = {
@@ -25,14 +33,7 @@ export function prepareCSPMV3(): chrome.runtime.ManifestV3['content_security_pol
                 '*',
                 'data:',
             ],
-            'connect-src': ['*'],
-            'navigate-to': [
-                CSP.SELF,
-                `${HOMEPAGE_URL}/*`,
-                DEVTOOLS_DOCS_URL,
-                GITHUB_URL,
-                TWITTER_URL,
-            ],
+            'connect-src': connectSrc,
             'media-src': [CSP.NONE],
             'child-src': [CSP.NONE],
             'worker-src': [CSP.NONE],

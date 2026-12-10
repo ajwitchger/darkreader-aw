@@ -2,7 +2,6 @@ import {m} from 'malevic';
 
 import type {Automation, ExtWrapper} from '../../../../definitions';
 import {AutomationMode} from '../../../../utils/automation';
-import {DONATE_URL} from '../../../../utils/links';
 import {getLocalMessage} from '../../../../utils/locales';
 import {isMatchMediaChangeEventListenerBuggy} from '../../../../utils/platform';
 import {Button, CheckBox, Shortcut, TextBox, TimeRangePicker} from '../../../controls';
@@ -13,7 +12,12 @@ type MoreToggleSettingsProps = ExtWrapper & {
     onClose: () => void;
 };
 
-export default function MoreToggleSettings({data, actions, isExpanded, onClose}: MoreToggleSettingsProps) {
+export default function MoreToggleSettings({
+    data,
+    actions,
+    isExpanded,
+    onClose,
+}: MoreToggleSettingsProps) {
     const isSystemAutomation = data.settings.automation.mode === AutomationMode.SYSTEM;
     const locationSettings = data.settings.location;
     const values = {
@@ -74,7 +78,14 @@ export default function MoreToggleSettings({data, actions, isExpanded, onClose}:
     }
 
     function changeAutomationMode(mode: Automation['mode']) {
-        actions.changeSettings({automation: {...data.settings.automation, ...{mode, enabled: Boolean(mode)}}});
+        actions.changeSettings({
+            automation: {
+                ...data.settings.automation, ...{
+                    mode,
+                    enabled: Boolean(mode),
+                },
+            },
+        });
     }
 
     return (
@@ -93,12 +104,19 @@ export default function MoreToggleSettings({data, actions, isExpanded, onClose}:
                 <div class="header__more-settings__line">
                     <CheckBox
                         checked={data.settings.automation.mode === AutomationMode.TIME}
-                        onchange={(e: {target: HTMLInputElement}) => changeAutomationMode(e.target.checked ? AutomationMode.TIME : AutomationMode.NONE)}
+                        onchange={(e: {
+                  target: HTMLInputElement;
+                }) => changeAutomationMode(e.target.checked ? AutomationMode.TIME : AutomationMode.NONE)}
                     />
                     <TimeRangePicker
                         startTime={data.settings.time.activation}
                         endTime={data.settings.time.deactivation}
-                        onChange={([start, end]) => actions.changeSettings({time: {activation: start, deactivation: end}})}
+                        onChange={([start, end]) => actions.changeSettings({
+                            time: {
+                                activation: start,
+                                deactivation: end,
+                            },
+                        })}
                     />
                 </div>
                 <p class="header__more-settings__description">
@@ -107,12 +125,16 @@ export default function MoreToggleSettings({data, actions, isExpanded, onClose}:
                 <div class="header__more-settings__line header__more-settings__location">
                     <CheckBox
                         checked={data.settings.automation.mode === AutomationMode.LOCATION}
-                        onchange={(e: {target: HTMLInputElement}) => changeAutomationMode(e.target.checked ? AutomationMode.LOCATION : AutomationMode.NONE)}
+                        onchange={(e: {
+                  target: HTMLInputElement;
+                }) => changeAutomationMode(e.target.checked ? AutomationMode.LOCATION : AutomationMode.NONE)}
                     />
                     <TextBox
                         class="header__more-settings__location__latitude"
                         placeholder={getLocalMessage('latitude')}
-                        onchange={(e: {target: HTMLInputElement}) => locationChanged(e.target, e.target.value, 'latitude')}
+                        onchange={(e: {
+                  target: HTMLInputElement;
+                }) => locationChanged(e.target, e.target.value, 'latitude')}
                         oncreate={(node) => (node as HTMLInputElement).value = getLocationString(locationSettings.latitude)}
                         onkeypress={(e: KeyboardEvent) => {
                             if (e.key === 'Enter') {
@@ -143,7 +165,9 @@ export default function MoreToggleSettings({data, actions, isExpanded, onClose}:
                     <CheckBox
                         class="header__more-settings__system-dark-mode__checkbox"
                         checked={isSystemAutomation}
-                        onchange={(e: {target: HTMLInputElement}) => changeAutomationMode(e.target.checked ? AutomationMode.SYSTEM : AutomationMode.NONE)}
+                        onchange={(e: {
+                  target: HTMLInputElement;
+                }) => changeAutomationMode(e.target.checked ? AutomationMode.SYSTEM : AutomationMode.NONE)}
                     />
                     <Button
                         class={{
@@ -180,21 +204,11 @@ export default function MoreToggleSettings({data, actions, isExpanded, onClose}:
                         )}
                         onSetShortcut={(shortcut) => actions.setShortcut('toggle', shortcut)}
                     />
-                    <KeyboardIcon />
+                    <KeyboardIcon/>
                 </span>
                 <p class="header__more-settings__description">
                     {getLocalMessage('extension_toggle_shortcut')}
                 </p>
-                {data.uiHighlights.includes('anniversary') ? (
-                    <div class="header__more-settings__donate">
-                        <a class="donate-link" href={DONATE_URL} target="_blank" rel="noopener noreferrer">
-                            <span class="donate-link__text">{getLocalMessage('pay_for_using')}</span>
-                        </a>
-                        <p class="header__more-settings__description">
-                            {getLocalMessage('support_out_work')}
-                        </p>
-                    </div>
-                ) : null}
             </div>
         </div>
     );
