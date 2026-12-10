@@ -246,7 +246,7 @@ if (__DEBUG__ && __LOG__) {
 makeChromiumHappy();
 
 function writeInstallationVersion(
-    storage: chrome.storage.SyncStorageArea | chrome.storage.LocalStorageArea,
+    storage: chrome.storage.LocalStorageArea,
     details: chrome.runtime.InstalledDetails,
 ) {
     storage.get<Record<string, any>>({installation: {version: ''}}, (data) => {
@@ -263,5 +263,4 @@ function writeInstallationVersion(
 
 chrome.runtime.onInstalled.addListener((details) => {
     writeInstallationVersion(chrome.storage.local, details);
-    writeInstallationVersion(chrome.storage.sync, details);
 });

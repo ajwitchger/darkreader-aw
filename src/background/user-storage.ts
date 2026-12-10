@@ -6,7 +6,7 @@ import {PromiseBarrier} from '../utils/promise-barrier';
 import {isURLMatched} from '../utils/url';
 import {validateSettings} from '../utils/validation';
 
-import {readSyncStorage, readLocalStorage, writeSyncStorage, writeLocalStorage, removeSyncStorage, removeLocalStorage} from './utils/extension-api';
+import {readSyncStorage, readLocalStorage, writeSyncStorage, writeLocalStorage, removeLocalStorage} from './utils/extension-api';
 import {logWarn} from './utils/log';
 
 
@@ -110,11 +110,7 @@ export default class UserStorage {
                 const localTransformed = UserStorage.migrateSiteListsV2(localDeprecated);
                 await writeLocalStorage({schemeVersion: 2, ...localTransformed});
                 await removeLocalStorage(Object.keys(deprecatedDefaults));
-
-                const syncDeprecated = await readSyncStorage(deprecatedDefaults);
-                const syncTransformed = UserStorage.migrateSiteListsV2(syncDeprecated);
-                await writeSyncStorage({schemeVersion: 2, ...syncTransformed});
-                await removeSyncStorage(Object.keys(deprecatedDefaults));
+                // Sync storage is aliased to local storage in this fork, so no second migration pass is needed.
 
                 local = await readLocalStorage(DEFAULT_SETTINGS);
             }
