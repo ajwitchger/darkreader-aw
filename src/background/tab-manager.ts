@@ -133,6 +133,12 @@ export default class TabManager {
                         return false;
                     }
 
+                    // https://www.google.com/search/warmup.html
+                    if (!sender.tab || typeof sender.tab.id !== 'number' || sender.tab.id < 0) {
+                        logWarn('Sender has invalid tab ID', message, sender);
+                        break;
+                    }
+
                     const {frameId} = sender;
                     const isTopFrame: boolean = (__CHROMIUM_MV2__ || __CHROMIUM_MV3__) ? (frameId === 0 || message.data.isTopFrame) : frameId === 0;
                     const url = sender.url!;
@@ -246,10 +252,11 @@ export default class TabManager {
                         }
                     }
                     const {url, responseType, mimeType, origin} = message.data;
+                    const forceCache = sender.tab ? !sender.tab.incognito : false;
                     if (!TabManager.fileLoader) {
                         TabManager.fileLoader = createFileLoader();
                     }
-                    TabManager.fileLoader.get({url, responseType, mimeType, origin}).then((response) => {
+                    TabManager.fileLoader.get({url, responseType, mimeType, origin, forceCache}).then((response) => {
                         if (response.error) {
                             const err = response.error;
                             sendResponse({error: err?.message ?? err});
@@ -329,7 +336,9 @@ export default class TabManager {
         // because sub-frames color scheme can be overridden by style with prefers-color-scheme
         // TODO(MV3): instead of dropping these messages, consider making a query to an authoritative source
         // like offscreen document
-        if (sender && sender.frameId === 0) {
+        // Document Picture-in-Picture windows are top-level, but their color scheme
+        // does not follow the system one
+        if (sender && sender.frameId === 0 && !message.data.isPictureInPicture) {
             TabManager.onColorSchemeChange(message.data.isDark);
         }
     }

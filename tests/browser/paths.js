@@ -118,4 +118,5 @@ export async function getFirefoxPath() {
 }
 
 export const chromeMV3ExtensionDebugDir = path.join(__dirname, '../../build/debug/chrome-mv3');
+export const chromeMV3PlusExtensionDebugDir = path.join(__dirname, '../../build/debug/chrome-mv3-plus');
 export const firefoxExtensionDebugDir = path.join(__dirname, '../../build/debug/firefox');

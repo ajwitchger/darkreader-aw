@@ -1,3 +1,36 @@
+# 4.9.137 (December 8, 2026)
+- Firefox: Fixed processing adopted style sheets (Reddit issue).
+
+# 4.9.136 (December 3, 2026)
+
+- Check for theme meta tag before performing dark theme detection.
+- Optimized network request failures.
+- Fixed handling SVG images with XML declaration.
+- Fixed processing SVG attributes with CSS variables.
+- Fixed styling when there's an empty link element.
+- Fixed performance when tab was opened in background.
+- Fixed handling CSS variables defined later.
+
+# 4.9.135 (November 6, 2026)
+
+- Edge iOS: Update user interface.
+- Edge: Fixed not updating a page when picking a theme.
+- Fixed infinite loop when style element is added and moved immediately.
+- Chrome: Fixed PDF inversion.
+- API: Allow partial theme options.
+- Fixed CSS layers order.
+- Fixed handling SVG color attributes.
+- Fixed Dev Tools detector hints config not being applied after restart.
+
+# 4.9.134 (October 27, 2026)
+
+- Edge: Optimized style injection.
+- Handle @media for inversion selectors (Gmail icons issue).
+- Optimized storing extension's state.
+- Fixed overriding undefined CSS variables.
+- Chrome, Edge: Fixed watching for style changes after toggling the extension.
+- Chrome: Fixed theme detection for Picture-In-Picture mode.
+
 # 4.9.133 (September 24, 2026)
 
 - Fixed HTTP 431 error on Salesforce.

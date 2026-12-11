@@ -25,11 +25,12 @@
         "inlineSources": true,
         "noEmitOnError": true,
         "strictPropertyInitialization": false,
+        "baseUrl": "../../src",
         "paths": {
-            "@plus/*": ["../../src/stubs/*"],
-            "background/*": ["../../src/background/*"],
-            "definitions": ["../../src/definitions"],
-            "utils/*": ["../../src/utils/*"]
+            "@plus/*": ["stubs/*"],
+            "background/*": ["background/*"],
+            "definitions": ["definitions"],
+            "utils/*": ["utils/*"]
         },
         "ignoreDeprecations": "6.0",
     },
